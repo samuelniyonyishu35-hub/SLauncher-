@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     private val pageBackground: Int
         get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(239, 243, 246) else Color.rgb(10, 18, 27)
     private val panelColor: Int
-        get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(255, 255, 255) else Color.rgb(26, 39, 53)
+        get() = if (prefs.getBoolean("light_theme", false)) Color.argb(224, 255, 255, 255) else Color.argb(198, 26, 39, 53)
     private val primaryText: Int
         get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(22, 32, 42) else Color.rgb(245, 248, 250)
     private val secondaryText: Int
@@ -687,7 +687,9 @@ class MainActivity : Activity() {
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), Color.argb(32, 255, 255, 255))
+            setStroke(dp(1), if (prefs.getBoolean("light_theme", false))
+                Color.argb(150, 255, 255, 255)
+            else Color.argb(72, 210, 235, 245))
         }
 
     private fun fullWidth(height: Int) = LinearLayout.LayoutParams(-1, height)
