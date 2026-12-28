@@ -78,6 +78,11 @@ class MainActivity : Activity() {
         if (::root.isInitialized && !drawerVisible) showHome()
     }
 
+    @Deprecated("Deprecated by Android; retained for launcher back navigation")
+    override fun onBackPressed() {
+        if (drawerVisible) showHome() else super.onBackPressed()
+    }
+
     override fun onDestroy() {
         appWidgetHost.stopListening()
         super.onDestroy()
@@ -396,7 +401,8 @@ class MainActivity : Activity() {
             "Hide / show applications",
             "Manage app folders",
             "Set wallpaper",
-            "Android system navigation settings"
+            "Android system navigation settings",
+            "Set SLauncher as default home app"
         )
         android.app.AlertDialog.Builder(this)
             .setTitle("SLauncher settings")
@@ -415,6 +421,10 @@ class MainActivity : Activity() {
                     7 -> {
                         try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
                         catch (_: Exception) { }
+                    }
+                    8 -> {
+                        try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                        catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
                     }
                 }
             }
