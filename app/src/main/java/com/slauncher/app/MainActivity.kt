@@ -543,7 +543,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "This folder is empty. Use Settings to add apps.", Toast.LENGTH_SHORT).show()
             return
         }
-        android.app.AlertDialog.Builder(this)
+        val folderDialog = android.app.AlertDialog.Builder(this)
             .setTitle(name)
             .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
                 val app = apps[which]
@@ -554,7 +554,17 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("Close", null)
-            .show()
+            .create()
+        folderDialog.setOnShowListener {
+            folderDialog.window?.setDimAmount(0.68f)
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    folderDialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    folderDialog.window?.attributes = folderDialog.window?.attributes?.apply { blurBehindRadius = dp(32) }
+                } catch (_: Exception) {}
+            }
+        }
+        folderDialog.show()
     }
 
     private fun showHiddenAppsPicker() {
