@@ -193,7 +193,33 @@ class MainActivity : Activity() {
 
         val hint = text("Swipe up to open the app library", 12f, secondaryText)
         hint.gravity = Gravity.CENTER
-        root.addView(hint, fullWidth(dp(38)))
+        val dockHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dockHeader.addView(text("DOCK", 11f, secondaryText, true).apply {
+            letterSpacing = 0.15f
+            setPadding(dp(4), dp(5), 0, dp(5))
+        }, LinearLayout.LayoutParams(0, dp(26), 1f))
+        dockHeader.addView(actionText("Edit") { showDockPicker() })
+        root.addView(dockHeader, fullWidth(dp(26)))
+
+        val dockPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(panelColor, 22)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
+        val savedDock = prefs.getStringSet("dock_packages", emptySet()).orEmpty()
+        val dockApps = if (savedDock.isEmpty()) allApps.take(4)
+            else allApps.filter { it.packageName in savedDock }.take(5)
+        dockApps.forEach { app ->
+            dockPanel.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(66), 1f))
+        }
+        if (dockApps.isEmpty()) {
+            dockPanel.addView(text("Tap Edit to choose dock apps", 12f, secondaryText))
+        }
+        root.addView(dockPanel, fullWidth(dp(72)))
 
         root.setOnTouchListener { _, event ->
             when (event.action) {
@@ -386,6 +412,41 @@ class MainActivity : Activity() {
                     prefs.edit().remove("favorite_packages").apply()
                 } else {
                     prefs.edit().putStringSet("favorite_packages", chosen).apply()
+                }
+                showHome()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showDockPicker() {
+        if (allApps.isEmpty()) {
+            Toast.makeText(this, "No applications found", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = allApps.map { it.label }.toTypedArray()
+        val current = prefs.getStringSet("dock_packages", emptySet()).orEmpty()
+        val selected = BooleanArray(allApps.size) { index ->
+            if (current.isEmpty()) index < 4 else allApps[index].packageName in current
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Choose dock apps (up to 5)")
+            .setMultiChoiceItems(labels, selected) { dialog, which, checked ->
+                if (checked && selected.count { it } > 5) {
+                    selected[which] = false
+                    (dialog as? android.app.AlertDialog)?.listView?.setItemChecked(which, false)
+                    Toast.makeText(this, "The dock supports up to 5 apps", Toast.LENGTH_SHORT).show()
+                } else {
+                    selected[which] = checked
+                }
+            }
+            .setPositiveButton("Save") { _, _ ->
+                val chosen = allApps.indices.filter { selected[it] }.take(5)
+                    .map { allApps[it].packageName }.toSet()
+                if (chosen.isEmpty()) {
+                    prefs.edit().remove("dock_packages").apply()
+                } else {
+                    prefs.edit().putStringSet("dock_packages", chosen).apply()
                 }
                 showHome()
             }
