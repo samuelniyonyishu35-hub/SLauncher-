@@ -181,8 +181,10 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
         val selectedFavorites = prefs.getStringSet("favorite_packages", emptySet()).orEmpty()
-        val favorites = if (selectedFavorites.isEmpty()) allApps.take(5)
-            else allApps.filter { it.packageName in selectedFavorites }.take(8)
+        val hiddenPackages = prefs.getStringSet("hidden_packages", emptySet()).orEmpty()
+        val visibleApps = allApps.filter { it.packageName !in hiddenPackages }
+        val favorites = if (selectedFavorites.isEmpty()) visibleApps.take(5)
+            else visibleApps.filter { it.packageName in selectedFavorites }.take(8)
         favorites.forEach { app ->
             favoritesPanel.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(78), 1f))
         }
@@ -211,8 +213,8 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(4), dp(6), dp(4))
         }
         val savedDock = prefs.getStringSet("dock_packages", emptySet()).orEmpty()
-        val dockApps = if (savedDock.isEmpty()) allApps.take(4)
-            else allApps.filter { it.packageName in savedDock }.take(5)
+        val dockApps = if (savedDock.isEmpty()) visibleApps.take(4)
+            else visibleApps.filter { it.packageName in savedDock }.take(5)
         dockApps.forEach { app ->
             dockPanel.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(66), 1f))
         }
@@ -274,7 +276,9 @@ class MainActivity : Activity() {
 
         fun populate(query: String) {
             grid.removeAllViews()
-            val matches = allApps.filter { it.label.contains(query, true) || it.packageName.contains(query, true) }
+            val hidden = prefs.getStringSet("hidden_packages", emptySet()).orEmpty()
+            val matches = allApps.filter { it.packageName !in hidden }
+                .filter { it.label.contains(query, true) || it.packageName.contains(query, true) }
             count.text = "${matches.size} applications"
             val columns = grid.columnCount
             matches.forEach { app ->
@@ -365,6 +369,7 @@ class MainActivity : Activity() {
             "Change accent color",
             "Set app grid columns",
             "Choose icon pack",
+            "Hide / show applications",
             "Set wallpaper",
             "Android system navigation settings"
         )
@@ -376,17 +381,42 @@ class MainActivity : Activity() {
                     1 -> chooseAccent()
                     2 -> chooseColumns()
                     3 -> chooseIconPack()
-                    4 -> {
+                    4 -> showHiddenAppsPicker()
+                    5 -> {
                         try { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                         catch (_: Exception) { Toast.makeText(this, "Wallpaper picker unavailable", Toast.LENGTH_SHORT).show() }
                     }
-                    5 -> {
+                    6 -> {
                         try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
                         catch (_: Exception) { }
                     }
                 }
             }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showHiddenAppsPicker() {
+        if (allApps.isEmpty()) {
+            Toast.makeText(this, "No applications found", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val hidden = prefs.getStringSet("hidden_packages", emptySet()).orEmpty()
+        val labels = allApps.map { it.label }.toTypedArray()
+        val selected = BooleanArray(allApps.size) { allApps[it].packageName in hidden }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Hide applications")
+            .setMultiChoiceItems(labels, selected) { _, which, checked ->
+                selected[which] = checked
+            }
+            .setPositiveButton("Save") { _, _ ->
+                val chosen = allApps.indices.filter { selected[it] }
+                    .map { allApps[it].packageName }.toSet()
+                if (chosen.isEmpty()) prefs.edit().remove("hidden_packages").apply()
+                else prefs.edit().putStringSet("hidden_packages", chosen).apply()
+                showHome()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
