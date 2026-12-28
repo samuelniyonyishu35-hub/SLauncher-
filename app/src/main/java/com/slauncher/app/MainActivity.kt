@@ -413,43 +413,69 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        val options = arrayOf(
-            "Toggle light / dark appearance",
-            "Change accent color",
-            "Set app grid columns",
-            "Choose icon pack",
-            "Hide / show applications",
-            "Manage app folders",
-            "Set wallpaper",
-            "Android system navigation settings",
-            "Set SLauncher as default home app"
-        )
-        android.app.AlertDialog.Builder(this)
-            .setTitle("SLauncher settings")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> { prefs.edit().putBoolean("light_theme", !prefs.getBoolean("light_theme", false)).apply(); showHome() }
-                    1 -> chooseAccent()
-                    2 -> chooseColumns()
-                    3 -> chooseIconPack()
-                    4 -> showHiddenAppsPicker()
-                    5 -> manageFolders()
-                    6 -> {
-                        try { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                        catch (_: Exception) { Toast.makeText(this, "Wallpaper picker unavailable", Toast.LENGTH_SHORT).show() }
-                    }
-                    7 -> {
-                        try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                        catch (_: Exception) { }
-                    }
-                    8 -> {
-                        try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-                        catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                    }
-                }
+        val dialog = Dialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(16))
+            background = rounded(panelColor, 28)
+        }
+        content.addView(text("Launcher settings", 22f, primaryText, true), fullWidth(dp(48)))
+        settingOption(content, "◐", "Appearance", if (prefs.getBoolean("light_theme", false)) "Light theme" else "Dark theme") {
+            prefs.edit().putBoolean("light_theme", !prefs.getBoolean("light_theme", false)).apply()
+            dialog.dismiss(); showHome()
+        }
+        settingOption(content, "◈", "Accent color", prefs.getString("accent", "teal").orEmpty()) { dialog.dismiss(); chooseAccent() }
+        settingOption(content, "▦", "App grid", prefs.getInt("grid_columns", 4).toString() + " columns") { dialog.dismiss(); chooseColumns() }
+        settingOption(content, "◇", "Icon pack", prefs.getString("icon_pack", "").takeUnless { it.isNullOrBlank() } ?: "System icons") { dialog.dismiss(); chooseIconPack() }
+        settingOption(content, "▣", "Widgets", "Add and manage home widgets") { dialog.dismiss(); openWidgetPicker() }
+        settingOption(content, "▤", "App folders", "Create, edit and organize") { dialog.dismiss(); manageFolders() }
+        settingOption(content, "◌", "Hidden applications", "Manage visibility") { dialog.dismiss(); showHiddenAppsPicker() }
+        settingOption(content, "▧", "Wallpaper", "Change home background") {
+            dialog.dismiss()
+            try { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) } catch (_: Exception) {}
+        }
+        settingOption(content, "⌂", "Default launcher", "Android home app settings") {
+            dialog.dismiss()
+            try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
+        val close = Button(this).apply {
+            text = "Close"
+            setOnClickListener { dialog.dismiss() }
+        }
+        content.addView(close, fullWidth(dp(48)))
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        dialog.setContentView(scroll)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setGravity(Gravity.BOTTOM)
+        dialog.setOnShowListener {
+            dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.88f).toInt())
+            dialog.window?.setDimAmount(0.62f)
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    dialog.window?.attributes = dialog.window?.attributes?.apply { blurBehindRadius = dp(28) }
+                } catch (_: Exception) {}
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        dialog.show()
+        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.88f).toInt())
+    }
+
+    private fun settingOption(parent: LinearLayout, glyph: String, title: String, subtitle: String, action: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = rounded(pageBackground, 16)
+            setOnClickListener { action() }
+        }
+        row.addView(text(glyph, 22f, accent, true), LinearLayout.LayoutParams(dp(42), dp(48)))
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        labels.addView(text(title, 15f, primaryText, true))
+        labels.addView(text(subtitle, 12f, secondaryText))
+        row.addView(labels, LinearLayout.LayoutParams(0, dp(48), 1f))
+        parent.addView(row, fullWidth(dp(64)))
+        parent.addView(View(this), fullWidth(dp(6)))
     }
 
     private fun manageFolders() {
