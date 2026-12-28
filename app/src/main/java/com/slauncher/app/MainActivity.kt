@@ -162,11 +162,17 @@ class MainActivity : Activity() {
         restoreWidgets()
         root.addView(widgetScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        val favoritesHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val favoritesLabel = text("FAVORITES", 11f, secondaryText, true).apply {
             letterSpacing = 0.15f
             setPadding(dp(4), dp(8), 0, dp(10))
         }
-        root.addView(favoritesLabel, fullWidth(dp(30)))
+        favoritesHeader.addView(favoritesLabel, LinearLayout.LayoutParams(0, dp(30), 1f))
+        favoritesHeader.addView(actionText("Edit") { showFavoritePicker() })
+        root.addView(favoritesHeader, fullWidth(dp(30)))
 
         val favoritesPanel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -174,13 +180,14 @@ class MainActivity : Activity() {
             background = rounded(panelColor, 26)
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
-        val favoriteCount = prefs.getInt("favorite_count", 5).coerceIn(1, 8)
-        val favorites = allApps.take(favoriteCount)
+        val selectedFavorites = prefs.getStringSet("favorite_packages", emptySet()).orEmpty()
+        val favorites = if (selectedFavorites.isEmpty()) allApps.take(5)
+            else allApps.filter { it.packageName in selectedFavorites }.take(8)
         favorites.forEach { app ->
             favoritesPanel.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(78), 1f))
         }
         if (favorites.isEmpty()) {
-            favoritesPanel.addView(text("No applications found", 13f, secondaryText))
+            favoritesPanel.addView(text("Tap Edit to choose favorite apps", 13f, secondaryText))
         }
         root.addView(favoritesPanel, fullWidth(dp(96)))
 
@@ -354,6 +361,35 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showFavoritePicker() {
+        if (allApps.isEmpty()) {
+            Toast.makeText(this, "No applications found", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = allApps.map { it.label }.toTypedArray()
+        val current = prefs.getStringSet("favorite_packages", emptySet()).orEmpty()
+        val selected = BooleanArray(allApps.size) { index ->
+            if (current.isEmpty()) index < 5 else allApps[index].packageName in current
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Choose favorite apps (up to 8)")
+            .setMultiChoiceItems(labels, selected) { _, which, checked ->
+                selected[which] = checked
+            }
+            .setPositiveButton("Save") { _, _ ->
+                val chosen = allApps.indices.filter { selected[it] }.take(8)
+                    .map { allApps[it].packageName }.toSet()
+                if (chosen.isEmpty()) {
+                    prefs.edit().remove("favorite_packages").apply()
+                } else {
+                    prefs.edit().putStringSet("favorite_packages", chosen).apply()
+                }
+                showHome()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
