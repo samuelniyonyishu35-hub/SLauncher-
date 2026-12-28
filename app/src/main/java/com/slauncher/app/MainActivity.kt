@@ -1,19 +1,28 @@
 package com.slauncher.app
 
 import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,52 +33,75 @@ import java.util.Locale
 import kotlin.math.abs
 
 class MainActivity : Activity() {
-    private val background = Color.rgb(12, 20, 29)
-    private val surface = Color.rgb(27, 39, 52)
-    private val accent = Color.rgb(119, 205, 194)
-    private val textPrimary = Color.rgb(245, 247, 250)
-    private val textSecondary = Color.rgb(171, 184, 197)
+    private val prefs: SharedPreferences by lazy { getSharedPreferences("slauncher_settings", MODE_PRIVATE) }
+    private val appWidgetHost by lazy { AppWidgetHost(this, APPWIDGET_HOST_ID) }
     private lateinit var root: LinearLayout
-    private var showingDrawer = false
-    private var downY = 0f
-    private var downX = 0f
+    private lateinit var widgetContainer: LinearLayout
     private var allApps: List<LaunchableApp> = emptyList()
+    private var drawerVisible = false
+    private var touchStartY = 0f
+    private var touchStartX = 0f
 
     private data class LaunchableApp(
         val label: String,
         val packageName: String,
+        val component: ComponentName,
         val icon: android.graphics.drawable.Drawable
     )
 
+    private val pageBackground: Int
+        get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(239, 243, 246) else Color.rgb(10, 18, 27)
+    private val panelColor: Int
+        get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(255, 255, 255) else Color.rgb(26, 39, 53)
+    private val primaryText: Int
+        get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(22, 32, 42) else Color.rgb(245, 248, 250)
+    private val secondaryText: Int
+        get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(93, 108, 121) else Color.rgb(166, 181, 195)
+    private val accent: Int
+        get() = when (prefs.getString("accent", "teal")) {
+            "blue" -> Color.rgb(115, 166, 255)
+            "violet" -> Color.rgb(190, 151, 255)
+            "gold" -> Color.rgb(220, 188, 120)
+            else -> Color.rgb(111, 207, 190)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = background
-        window.navigationBarColor = background
-        window.decorView.systemUiVisibility = 0
-        allApps = loadApps()
+        refreshApps()
+        appWidgetHost.startListening()
         showHome()
     }
 
     override fun onResume() {
         super.onResume()
-        allApps = loadApps()
+        refreshApps()
+        if (::root.isInitialized && !drawerVisible) showHome()
     }
 
-    private fun loadApps(): List<LaunchableApp> {
+    override fun onDestroy() {
+        appWidgetHost.stopListening()
+        super.onDestroy()
+    }
+
+    private fun refreshApps() {
         val pm = packageManager
-        return try {
+        allApps = try {
             @Suppress("DEPRECATION")
-            pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                .asSequence()
-                .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-                .filter { it.packageName != packageName }
-                .map {
+            pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                0
+            ).asSequence()
+                .filter { it.activityInfo.packageName != packageName }
+                .mapNotNull { info ->
+                    val component = ComponentName(info.activityInfo.packageName, info.activityInfo.name)
                     LaunchableApp(
-                        pm.getApplicationLabel(it).toString(),
-                        it.packageName,
-                        pm.getApplicationIcon(it)
+                        info.loadLabel(pm).toString(),
+                        info.activityInfo.packageName,
+                        component,
+                        IconPackManager.loadIcon(this, component, info.activityInfo.loadIcon(pm))
                     )
                 }
+                .distinctBy { it.component.flattenToString() }
                 .sortedBy { it.label.lowercase(Locale.getDefault()) }
                 .toList()
         } catch (_: Exception) {
@@ -77,159 +109,143 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun baseLayout(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(24), dp(22), dp(18))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(17, 29, 42), Color.rgb(9, 16, 25))
+    private fun makeBase(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(18), dp(20), dp(16))
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                if (prefs.getBoolean("light_theme", false)) Color.rgb(244, 247, 250) else Color.rgb(20, 34, 48),
+                pageBackground
             )
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
+        )
+        layoutParams = ViewGroup.LayoutParams(-1, -1)
     }
 
     private fun showHome() {
-        showingDrawer = false
-        root = baseLayout()
+        drawerVisible = false
+        root = makeBase()
         root.gravity = Gravity.CENTER_HORIZONTAL
 
-        val top = TextView(this).apply {
-            text = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
-                .replaceFirstChar { it.uppercase() }
-            textSize = 14f
-            setTextColor(textSecondary)
-            gravity = Gravity.CENTER
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        root.addView(top, matchWidth(dp(34)))
+        val brand = text("SLauncher", 20f, primaryText, true)
+        toolbar.addView(brand, LinearLayout.LayoutParams(0, dp(48), 1f))
+        toolbar.addView(actionText("Widgets") { openWidgetPicker() })
+        toolbar.addView(actionText("Settings") { showSettings() })
+        root.addView(toolbar, fullWidth(dp(52)))
 
-        val clock = TextView(this).apply {
-            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            textSize = 64f
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setTextColor(textPrimary)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(4))
+        val date = text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()).replaceFirstChar { it.uppercase() }, 14f, secondaryText)
+        date.gravity = Gravity.CENTER
+        root.addView(date, fullWidth(dp(30)))
+
+        val clock = text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), 66f, primaryText)
+        clock.gravity = Gravity.CENTER
+        clock.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        root.addView(clock, fullWidth(dp(90)))
+
+        val subtitle = text("Your space. Your style.", 13f, secondaryText)
+        subtitle.gravity = Gravity.CENTER
+        root.addView(subtitle, fullWidth(dp(30)))
+
+        val widgetScroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
         }
-        root.addView(clock, matchWidth(dp(88)))
-
-        val greeting = TextView(this).apply {
-            text = "Your space. Your style."
-            textSize = 14f
-            setTextColor(textSecondary)
-            gravity = Gravity.CENTER
+        widgetContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
-        root.addView(greeting, matchWidth(dp(34)))
+        widgetScroll.addView(widgetContainer)
+        restoreWidgets()
+        root.addView(widgetScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val spacer = View(this)
-        root.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
-
-        val section = TextView(this).apply {
-            text = "FAVORITES"
-            textSize = 11f
-            letterSpacing = 0.16f
-            setTextColor(textSecondary)
-            setPadding(dp(4), 0, 0, dp(12))
+        val favoritesLabel = text("FAVORITES", 11f, secondaryText, true).apply {
+            letterSpacing = 0.15f
+            setPadding(dp(4), dp(8), 0, dp(10))
         }
-        root.addView(section, matchWidth(dp(28)))
+        root.addView(favoritesLabel, fullWidth(dp(30)))
 
-        val favorites = allApps.take(4)
-        val favoriteRow = LinearLayout(this).apply {
+        val favoritesPanel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8))
-            background = rounded(surface, 28)
+            background = rounded(panelColor, 26)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
         }
+        val favoriteCount = prefs.getInt("favorite_count", 5).coerceIn(1, 8)
+        val favorites = allApps.take(favoriteCount)
         favorites.forEach { app ->
-            favoriteRow.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(82), 1f))
+            favoritesPanel.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(78), 1f))
         }
         if (favorites.isEmpty()) {
-            favoriteRow.addView(label("No apps found", 13f, textSecondary))
+            favoritesPanel.addView(text("No applications found", 13f, secondaryText))
         }
-        root.addView(favoriteRow, matchWidth(dp(94)))
+        root.addView(favoritesPanel, fullWidth(dp(96)))
 
-        val hint = TextView(this).apply {
-            text = "Swipe up to open apps"
-            textSize = 12f
-            setTextColor(textSecondary)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(20), 0, dp(4))
-        }
-        root.addView(hint, matchWidth(dp(42)))
+        val hint = text("Swipe up to open the app library", 12f, secondaryText)
+        hint.gravity = Gravity.CENTER
+        root.addView(hint, fullWidth(dp(38)))
 
         root.setOnTouchListener { _, event ->
             when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downY = event.y
-                    downX = event.x
-                    true
-                }
+                MotionEvent.ACTION_DOWN -> { touchStartY = event.y; touchStartX = event.x; true }
                 MotionEvent.ACTION_UP -> {
-                    val dy = downY - event.y
-                    val dx = abs(downX - event.x)
-                    if (dy > dp(65) && dy > dx) showDrawer()
+                    val dy = touchStartY - event.y
+                    if (dy > dp(58) && dy > abs(touchStartX - event.x)) showDrawer()
                     true
                 }
                 else -> true
             }
         }
         setContentView(root)
+        applySystemBars()
     }
 
-    private fun showDrawer(query: String = "") {
-        showingDrawer = true
-        root = baseLayout()
-
-        val heading = LinearLayout(this).apply {
+    private fun showDrawer(filter: String = "") {
+        drawerVisible = true
+        root = makeBase()
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val title = label("Applications", 26f, textPrimary, true)
-        heading.addView(title, LinearLayout.LayoutParams(0, dp(52), 1f))
-        val close = label("×", 30f, textSecondary).apply {
-            gravity = Gravity.CENTER
-            setOnClickListener { showHome() }
-        }
-        heading.addView(close, LinearLayout.LayoutParams(dp(44), dp(52)))
-        root.addView(heading, matchWidth(dp(56)))
+        header.addView(text("Applications", 25f, primaryText, true), LinearLayout.LayoutParams(0, dp(54), 1f))
+        header.addView(actionText("Done") { showHome() })
+        root.addView(header, fullWidth(dp(58)))
 
         val search = EditText(this).apply {
             hint = "Search apps"
-            setHintTextColor(textSecondary)
-            setTextColor(textPrimary)
+            setHintTextColor(secondaryText)
+            setTextColor(primaryText)
             textSize = 15f
             singleLine = true
             setPadding(dp(16), 0, dp(16), 0)
-            background = rounded(surface, 18)
-            setText(query)
+            background = rounded(panelColor, 18)
+            setText(filter)
         }
-        root.addView(search, matchWidth(dp(52)))
+        root.addView(search, fullWidth(dp(52)))
 
-        val count = label("${allApps.size} apps", 12f, textSecondary).apply {
-            setPadding(dp(4), dp(16), 0, dp(8))
+        val count = text("", 12f, secondaryText).apply {
+            setPadding(dp(4), dp(12), 0, dp(8))
         }
-        root.addView(count, matchWidth(dp(38)))
+        root.addView(count, fullWidth(dp(34)))
 
         val scroll = ScrollView(this)
         val grid = GridLayout(this).apply {
-            columnCount = 4
+            columnCount = prefs.getInt("grid_columns", 4).coerceIn(3, 6)
             useDefaultMargins = false
         }
         scroll.addView(grid)
-        root.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        fun populate(filter: String) {
+        fun populate(query: String) {
             grid.removeAllViews()
-            val matches = allApps.filter { it.label.contains(filter, ignoreCase = true) }
-            count.text = "${matches.size} apps"
+            val matches = allApps.filter { it.label.contains(query, true) || it.packageName.contains(query, true) }
+            count.text = "${matches.size} applications"
+            val columns = grid.columnCount
             matches.forEach { app ->
-                val tile = appTile(app, compact = false)
-                grid.addView(tile, GridLayout.LayoutParams().apply {
+                grid.addView(appTile(app, compact = false), GridLayout.LayoutParams().apply {
                     width = 0
                     height = dp(104)
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
@@ -237,29 +253,143 @@ class MainActivity : Activity() {
                 })
             }
         }
-        populate(query)
-        search.addTextChangedListener(SimpleTextWatcher { populate(it) })
-
-        val bottomHint = label("Swipe down to return home", 12f, textSecondary).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        }
-        root.addView(bottomHint, matchWidth(dp(34)))
-
+        populate(filter)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, countValue: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, countValue: Int) = populate(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        val bottom = text("Swipe down to return home", 12f, secondaryText).apply { gravity = Gravity.CENTER }
+        root.addView(bottom, fullWidth(dp(34)))
         root.setOnTouchListener { _, event ->
             when (event.action) {
-                MotionEvent.ACTION_DOWN -> { downY = event.y; downX = event.x; true }
+                MotionEvent.ACTION_DOWN -> { touchStartY = event.y; touchStartX = event.x; true }
                 MotionEvent.ACTION_UP -> {
-                    val dy = event.y - downY
-                    val dx = abs(event.x - downX)
-                    if (dy > dp(65) && dy > dx) showHome()
+                    val dy = event.y - touchStartY
+                    if (dy > dp(58) && dy > abs(event.x - touchStartX)) showHome()
                     true
                 }
                 else -> true
             }
         }
         setContentView(root)
-        search.requestFocus()
+        applySystemBars()
+    }
+
+    private fun restoreWidgets() {
+        val ids = prefs.getStringSet("widget_ids", emptySet()).orEmpty()
+        ids.forEach { raw ->
+            val id = raw.toIntOrNull() ?: return@forEach
+            try {
+                val view = appWidgetHost.createView(this, id, AppWidgetManager.getInstance(this).getAppWidgetInfo(id) ?: return@forEach)
+                view.setAppWidget(id, AppWidgetManager.getInstance(this).getAppWidgetInfo(id)!!)
+                view.setOnLongClickListener {
+                    appWidgetHost.deleteAppWidgetId(id)
+                    val next = prefs.getStringSet("widget_ids", emptySet()).orEmpty().toMutableSet()
+                    next.remove(id.toString())
+                    prefs.edit().putStringSet("widget_ids", next).apply()
+                    showHome()
+                    true
+                }
+                widgetContainer.addView(view, LinearLayout.LayoutParams(-1, dp(180)).apply {
+                    bottomMargin = dp(12)
+                })
+            } catch (_: Exception) {
+                // A removed provider is skipped without breaking the home screen.
+            }
+        }
+    }
+
+    private fun openWidgetPicker() {
+        val id = appWidgetHost.allocateAppWidgetId()
+        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+        try {
+            startActivityForResult(intent, REQUEST_PICK_WIDGET)
+        } catch (_: Exception) {
+            appWidgetHost.deleteAppWidgetId(id)
+            Toast.makeText(this, "Widget selection is unavailable on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated by Android; retained for broad launcher compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK_WIDGET) return
+        val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
+        if (resultCode == RESULT_OK && id >= 0) {
+            val ids = prefs.getStringSet("widget_ids", emptySet()).orEmpty().toMutableSet()
+            ids.add(id.toString())
+            prefs.edit().putStringSet("widget_ids", ids).apply()
+            showHome()
+        } else if (id >= 0) {
+            appWidgetHost.deleteAppWidgetId(id)
+        }
+    }
+
+    private fun showSettings() {
+        val options = arrayOf(
+            "Toggle light / dark appearance",
+            "Change accent color",
+            "Set app grid columns",
+            "Choose icon pack",
+            "Set wallpaper",
+            "Android system navigation settings"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("SLauncher settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> { prefs.edit().putBoolean("light_theme", !prefs.getBoolean("light_theme", false)).apply(); showHome() }
+                    1 -> chooseAccent()
+                    2 -> chooseColumns()
+                    3 -> chooseIconPack()
+                    4 -> {
+                        try { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                        catch (_: Exception) { Toast.makeText(this, "Wallpaper picker unavailable", Toast.LENGTH_SHORT).show() }
+                    }
+                    5 -> {
+                        try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                        catch (_: Exception) { }
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun chooseAccent() {
+        val labels = arrayOf("Teal", "Blue", "Violet", "Gold")
+        val values = arrayOf("teal", "blue", "violet", "gold")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Accent color")
+            .setItems(labels) { _, which -> prefs.edit().putString("accent", values[which]).apply(); showHome() }
+            .show()
+    }
+
+    private fun chooseColumns() {
+        val labels = arrayOf("3 columns", "4 columns", "5 columns", "6 columns")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("App drawer grid")
+            .setItems(labels) { _, which ->
+                prefs.edit().putInt("grid_columns", which + 3).apply()
+                showDrawer()
+            }
+            .show()
+    }
+
+    private fun chooseIconPack() {
+        val packs = IconPackManager.installedPacks(this)
+        val labels = arrayOf("System icons") + packs.map { it.second }
+        val packages = arrayOf("") + packs.map { it.first }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Icon pack")
+            .setItems(labels) { _, which ->
+                prefs.edit().putString("icon_pack", packages[which]).apply()
+                refreshApps()
+                showHome()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun appTile(app: LaunchableApp, compact: Boolean): LinearLayout {
@@ -267,32 +397,43 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(3), dp(5), dp(3), dp(5))
-            val icon = android.widget.ImageView(this@MainActivity).apply {
+            val iconView = ImageView(this@MainActivity).apply {
                 setImageDrawable(app.icon)
-                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            addView(icon, LinearLayout.LayoutParams(dp(if (compact) 38 else 42), dp(if (compact) 38 else 42)))
-            val name = TextView(this@MainActivity).apply {
+            val iconSize = if (compact) 38 else 44
+            addView(iconView, LinearLayout.LayoutParams(dp(iconSize), dp(iconSize)))
+            addView(TextView(this@MainActivity).apply {
                 text = app.label
                 textSize = if (compact) 10f else 11f
-                setTextColor(textPrimary)
+                setTextColor(primaryText)
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, dp(6), 0, 0)
-            }
-            addView(name, matchWidth(dp(24)))
+            }, fullWidth(dp(25)))
             setOnClickListener {
-                val intent = packageManager.getLaunchIntentForPackage(app.packageName)
-                if (intent != null) {
-                    try { startActivity(intent) }
-                    catch (_: Exception) { Toast.makeText(this@MainActivity, "Unable to open app", Toast.LENGTH_SHORT).show() }
+                try {
+                    startActivity(Intent(Intent.ACTION_MAIN).setComponent(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Unable to open application", Toast.LENGTH_SHORT).show()
                 }
+            }
+            setOnLongClickListener {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                try { startActivity(intent) } catch (_: Exception) { }
+                true
             }
         }
     }
 
-    private fun label(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
+    private fun actionText(value: String, action: () -> Unit): TextView = text(value, 12f, accent, true).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(8), 0, dp(8), 0)
+        setOnClickListener { action() }
+    }
+
+    private fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
         TextView(this).apply {
             text = value
             textSize = size
@@ -304,11 +445,20 @@ class MainActivity : Activity() {
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), Color.argb(35, 255, 255, 255))
+            setStroke(dp(1), Color.argb(32, 255, 255, 255))
         }
 
-    private fun matchWidth(height: Int) =
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
+    private fun fullWidth(height: Int) = LinearLayout.LayoutParams(-1, height)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun applySystemBars() {
+        window.statusBarColor = pageBackground
+        window.navigationBarColor = pageBackground
+        window.decorView.systemUiVisibility = if (prefs.getBoolean("light_theme", false)) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
+    }
+
+    companion object {
+        private const val APPWIDGET_HOST_ID = 0x534C
+        private const val REQUEST_PICK_WIDGET = 2401
+    }
 }
