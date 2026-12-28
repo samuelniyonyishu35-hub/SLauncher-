@@ -432,7 +432,7 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Choose dock apps (up to 5)")
             .setMultiChoiceItems(labels, selected) { dialog, which, checked ->
-                if (checked && selected.count { it } > 5) {
+                if (checked && selected.count { it } >= 5) {
                     selected[which] = false
                     (dialog as? android.app.AlertDialog)?.listView?.setItemChecked(which, false)
                     Toast.makeText(this, "The dock supports up to 5 apps", Toast.LENGTH_SHORT).show()
