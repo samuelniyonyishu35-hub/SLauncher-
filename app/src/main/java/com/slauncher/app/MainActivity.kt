@@ -626,18 +626,65 @@ class MainActivity : Activity() {
     }
 
     private fun chooseIconPack() {
-        val packs = IconPackManager.installedPacks(this)
-        val labels = arrayOf("System icons") + packs.map { it.second }
-        val packages = arrayOf("") + packs.map { it.first }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Icon pack")
-            .setItems(labels) { _, which ->
-                prefs.edit().putString("icon_pack", packages[which]).apply()
-                refreshApps()
-                showHome()
+        root = makeBase()
+        root.setPadding(dp(22), dp(22), dp(22), dp(18))
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("Icon packs", 28f, primaryText, true), LinearLayout.LayoutParams(0, dp(60), 1f))
+        header.addView(actionText("Back") { showSettings() })
+        root.addView(header, fullWidth(dp(64)))
+        root.addView(text("Choose an icon appearance for your applications.", 14f, secondaryText), fullWidth(dp(42)))
+
+        val builtIns = listOf(
+            "builtin:system" to "Original system icons",
+            "builtin:ios" to "iOS 26 style",
+            "builtin:samsung" to "Samsung One UI style",
+            "builtin:pixel" to "Google Pixel style",
+            "builtin:huawei" to "Huawei EMUI style",
+            "builtin:minimal" to "Minimal style"
+        )
+        val options = builtIns + IconPackManager.installedPacks(this).map { it.first to it.second }
+        val current = prefs.getString("icon_pack", "builtin:system") ?: "builtin:system"
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(list)
+        options.forEach { (key, label) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                background = rounded(panelColor, 18)
+                setOnClickListener {
+                    prefs.edit().putString("icon_pack", key).apply()
+                    refreshApps()
+                    showSettings()
+                }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            val preview = TextView(this).apply {
+                text = when (key) {
+                    "builtin:ios" -> "●"
+                    "builtin:samsung" -> "▣"
+                    "builtin:pixel" -> "◉"
+                    "builtin:huawei" -> "◆"
+                    "builtin:minimal" -> "○"
+                    "builtin:system" -> "◎"
+                    else -> "▦"
+                }
+                textSize = 25f
+                gravity = Gravity.CENTER
+                setTextColor(accent)
+                background = rounded(pageBackground, 14)
+            }
+            row.addView(preview, LinearLayout.LayoutParams(dp(48), dp(48)))
+            row.addView(text(label, 15f, primaryText, key == current), LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                leftMargin = dp(14)
+            })
+            row.addView(text(if (key == current) "Selected" else "›", 13f, accent, true))
+            list.addView(row, fullWidth(dp(68)))
+            list.addView(View(this), fullWidth(dp(8)))
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        applySystemBars()
     }
 
     private fun appTile(app: LaunchableApp, compact: Boolean): LinearLayout {
