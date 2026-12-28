@@ -5,6 +5,10 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+concurrency:
+  group: sl_launcher_android_main
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
