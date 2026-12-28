@@ -1,6 +1,9 @@
 package com.slauncher.app
 
 import android.app.Activity
+import android.app.Dialog
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
@@ -56,7 +59,7 @@ class MainActivity : Activity() {
     private val primaryText: Int
         get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(22, 32, 42) else Color.rgb(245, 248, 250)
     private val secondaryText: Int
-        get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(93, 108, 121) else Color.rgb(166, 181, 195)
+        get() = if (prefs.getBoolean("light_theme", false)) Color.rgb(76, 89, 101) else Color.rgb(166, 181, 195)
     private val accent: Int
         get() = when (prefs.getString("accent", "teal")) {
             "blue" -> Color.rgb(115, 166, 255)
@@ -136,10 +139,15 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val brand = text("SLauncher", 20f, primaryText, true)
-        toolbar.addView(brand, LinearLayout.LayoutParams(0, dp(48), 1f))
-        toolbar.addView(actionText("Widgets") { openWidgetPicker() })
-        toolbar.addView(actionText("Settings") { showSettings() })
+        toolbar.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f))
+        toolbar.addView(ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_manage)
+            setColorFilter(primaryText)
+            contentDescription = "Settings"
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(panelColor, 18)
+            setOnClickListener { showSettings() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(toolbar, fullWidth(dp(52)))
 
         val date = text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()).replaceFirstChar { it.uppercase() }, 14f, secondaryText)
@@ -151,9 +159,7 @@ class MainActivity : Activity() {
         clock.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         root.addView(clock, fullWidth(dp(90)))
 
-        val subtitle = text("Your space. Your style.", 13f, secondaryText)
-        subtitle.gravity = Gravity.CENTER
-        root.addView(subtitle, fullWidth(dp(30)))
+
 
         val widgetScroll = ScrollView(this).apply {
             isFillViewport = false
@@ -274,21 +280,32 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(text("Applications", 25f, primaryText, true), LinearLayout.LayoutParams(0, dp(54), 1f))
-        header.addView(actionText("Done") { showHome() })
+        header.addView(text("Applications", 24f, primaryText, true), LinearLayout.LayoutParams(0, dp(54), 1f))
+        header.addView(actionText("▦") { chooseColumns() })
+        header.addView(actionText("◐") { prefs.edit().putBoolean("light_theme", !prefs.getBoolean("light_theme", false)).apply(); showDrawer() })
+        header.addView(actionText("⋮") {
+            android.app.AlertDialog.Builder(this).setTitle("Drawer settings")
+                .setItems(arrayOf("Icon pack", "Hide applications", "Appearance and wallpaper")) { _, which ->
+                    when (which) { 0 -> chooseIconPack(); 1 -> showHiddenAppsPicker(); 2 -> showSettings() }
+                }.setNegativeButton("Close", null).show()
+        })
         root.addView(header, fullWidth(dp(58)))
 
         val search = EditText(this).apply {
-            hint = "Search apps"
-            setHintTextColor(secondaryText)
+            hint = "Search applications"
+            setHintTextColor(if (prefs.getBoolean("light_theme", false)) Color.rgb(76, 89, 101) else secondaryText)
             setTextColor(primaryText)
             textSize = 15f
             isSingleLine = true
-            setPadding(dp(16), 0, dp(16), 0)
+            setPadding(dp(18), 0, dp(18), 0)
             background = rounded(panelColor, 18)
+            includeFontPadding = false
+            setSingleLine(true)
             setText(filter)
         }
-        root.addView(search, fullWidth(dp(52)))
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(52)).apply {
+            leftMargin = dp(2); rightMargin = dp(2)
+        })
 
         val count = text("", 12f, secondaryText).apply {
             setPadding(dp(4), dp(12), 0, dp(8))
@@ -325,8 +342,11 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, countValue: Int) = populate(s?.toString().orEmpty())
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        val bottom = text("Swipe down to return home", 12f, secondaryText).apply { gravity = Gravity.CENTER }
-        root.addView(bottom, fullWidth(dp(34)))
+        val handle = View(this).apply { background = rounded(secondaryText, 8); alpha = 0.7f }
+        root.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            addView(handle, LinearLayout.LayoutParams(dp(34), dp(4)))
+        }, fullWidth(dp(24)))
         root.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { touchStartY = event.y; touchStartX = event.x; true }
@@ -650,9 +670,10 @@ class MainActivity : Activity() {
                 textSize = if (compact) 10f else 11f
                 setTextColor(primaryText)
                 gravity = Gravity.CENTER
-                maxLines = 1
+                maxLines = if (compact) 1 else 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(0, dp(6), 0, 0)
+                setPadding(dp(2), dp(5), dp(2), 0)
+                includeFontPadding = false
             }, fullWidth(dp(25)))
             setOnClickListener {
                 try {
