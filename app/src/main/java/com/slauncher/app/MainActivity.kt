@@ -150,7 +150,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(toolbar, fullWidth(dp(52)))
 
-        val date = text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()).replaceFirstChar { it.uppercase() }, 14f, secondaryText)
+        val date = text(SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date()).replaceFirstChar { it.uppercase() }, 14f, secondaryText)
         date.gravity = Gravity.CENTER
         root.addView(date, fullWidth(dp(30)))
 
@@ -280,7 +280,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(text("Applications", 24f, primaryText, true), LinearLayout.LayoutParams(0, dp(54), 1f))
+        header.addView(text("Apps", 24f, primaryText, true), LinearLayout.LayoutParams(0, dp(54), 1f))
         header.addView(actionText("▦") { chooseColumns() })
         header.addView(actionText("◐") { prefs.edit().putBoolean("light_theme", !prefs.getBoolean("light_theme", false)).apply(); showDrawer() })
         header.addView(actionText("⋮") {
@@ -325,7 +325,7 @@ class MainActivity : Activity() {
             val hidden = prefs.getStringSet("hidden_packages", emptySet()).orEmpty()
             val matches = allApps.filter { it.packageName !in hidden }
                 .filter { it.label.contains(query, true) || it.packageName.contains(query, true) }
-            count.text = "${matches.size} applications"
+            count.text = "${matches.size} apps"
             val columns = grid.columnCount
             matches.forEach { app ->
                 grid.addView(appTile(app, compact = false), GridLayout.LayoutParams().apply {
