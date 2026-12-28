@@ -133,131 +133,57 @@ class MainActivity : Activity() {
     private fun showHome() {
         drawerVisible = false
         root = makeBase()
-        root.gravity = Gravity.CENTER_HORIZONTAL
+        root.setPadding(dp(18), dp(18), dp(18), dp(12))
 
-        val toolbar = LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        toolbar.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f))
-        toolbar.addView(ImageView(this).apply {
-            setImageResource(android.R.drawable.ic_menu_manage)
-            setColorFilter(primaryText)
-            contentDescription = "Settings"
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+        header.addView(text("Applications", 23f, primaryText, true), LinearLayout.LayoutParams(0, dp(54), 1f))
+        header.addView(actionText("Settings") { showSettings() })
+        root.addView(header, fullWidth(dp(58)))
+
+        val search = EditText(this).apply {
+            hint = "Search applications"
+            setHintTextColor(secondaryText)
+            setTextColor(primaryText)
+            textSize = 15f
+            isSingleLine = true
+            includeFontPadding = false
+            setPadding(dp(18), 0, dp(18), 0)
             background = rounded(panelColor, 18)
-            setOnClickListener { showSettings() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        root.addView(toolbar, fullWidth(dp(52)))
-
-        val date = text(SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date()).replaceFirstChar { it.uppercase() }, 14f, secondaryText)
-        date.gravity = Gravity.CENTER
-        root.addView(date, fullWidth(dp(30)))
-
-        val clock = text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), 66f, primaryText)
-        clock.gravity = Gravity.CENTER
-        clock.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        root.addView(clock, fullWidth(dp(90)))
-
-
-
-        val widgetScroll = ScrollView(this).apply {
-            isFillViewport = false
-            clipToPadding = false
         }
-        widgetContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        widgetScroll.addView(widgetContainer)
-        restoreWidgets()
-        root.addView(widgetScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(search, fullWidth(dp(52)))
 
-        val favoritesHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val scroll = ScrollView(this).apply { clipToPadding = false }
+        val grid = GridLayout(this).apply {
+            columnCount = prefs.getInt("grid_columns", 4).coerceIn(3, 6)
+            useDefaultMargins = false
+            setPadding(0, dp(12), 0, dp(12))
         }
-        val favoritesLabel = text("FAVORITES", 11f, secondaryText, true).apply {
-            letterSpacing = 0.15f
-            setPadding(dp(4), dp(8), 0, dp(10))
-        }
-        favoritesHeader.addView(favoritesLabel, LinearLayout.LayoutParams(0, dp(30), 1f))
-        favoritesHeader.addView(actionText("Edit") { showFavoritePicker() })
-        root.addView(favoritesHeader, fullWidth(dp(30)))
+        scroll.addView(grid)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val favoritesPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = rounded(panelColor, 26)
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-        }
-        val selectedFavorites = prefs.getStringSet("favorite_packages", emptySet()).orEmpty()
-        val hiddenPackages = prefs.getStringSet("hidden_packages", emptySet()).orEmpty()
-        val visibleApps = allApps.filter { it.packageName !in hiddenPackages }
-        val favorites = if (selectedFavorites.isEmpty()) visibleApps.take(5)
-            else visibleApps.filter { it.packageName in selectedFavorites }.take(8)
-        favorites.forEach { app ->
-            favoritesPanel.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(78), 1f))
-        }
-        if (favorites.isEmpty()) {
-            favoritesPanel.addView(text("Tap Edit to choose favorite apps", 13f, secondaryText))
-        }
-        root.addView(favoritesPanel, fullWidth(dp(96)))
-
-        val hint = text("Swipe up to open the app library", 12f, secondaryText)
-        hint.gravity = Gravity.CENTER
-        val folderNames = prefs.getStringSet("folder_names", emptySet()).orEmpty().toList().sorted()
-        if (folderNames.isNotEmpty()) {
-            root.addView(text("FOLDERS", 11f, secondaryText, true).apply {
-                letterSpacing = 0.15f
-                setPadding(dp(4), dp(6), 0, dp(6))
-            }, fullWidth(dp(28)))
-            val folderPanel = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = rounded(panelColor, 20)
-                setPadding(dp(6), dp(5), dp(6), dp(5))
-            }
-            folderNames.forEach { folderName ->
-                val folderButton = actionText(folderName) { openFolder(folderName) }.apply {
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
-                    background = rounded(pageBackground, 16)
-                }
-                folderPanel.addView(folderButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                    setMargins(dp(3), 0, dp(3), 0)
+        fun populate(query: String) {
+            grid.removeAllViews()
+            val hidden = prefs.getStringSet("hidden_packages", emptySet()).orEmpty()
+            val apps = allApps.filter { it.packageName !in hidden }
+                .filter { it.label.contains(query, true) || it.packageName.contains(query, true) }
+            apps.forEach { app ->
+                grid.addView(appTile(app, compact = false), GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(112)
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(3), dp(5), dp(3), dp(5))
                 })
             }
-            root.addView(folderPanel, fullWidth(dp(54)))
         }
-
-        val dockHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        dockHeader.addView(text("DOCK", 11f, secondaryText, true).apply {
-            letterSpacing = 0.15f
-            setPadding(dp(4), dp(5), 0, dp(5))
-        }, LinearLayout.LayoutParams(0, dp(26), 1f))
-        dockHeader.addView(actionText("Edit") { showDockPicker() })
-        root.addView(dockHeader, fullWidth(dp(26)))
-
-        val dockPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = rounded(panelColor, 22)
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-        }
-        val savedDock = prefs.getStringSet("dock_packages", emptySet()).orEmpty()
-        val dockApps = if (savedDock.isEmpty()) visibleApps.take(4)
-            else visibleApps.filter { it.packageName in savedDock }.take(5)
-        dockApps.forEach { app ->
-            dockPanel.addView(appTile(app, compact = true), LinearLayout.LayoutParams(0, dp(66), 1f))
-        }
-        if (dockApps.isEmpty()) {
-            dockPanel.addView(text("Tap Edit to choose dock apps", 12f, secondaryText))
-        }
-        root.addView(dockPanel, fullWidth(dp(72)))
-
+        populate("")
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = populate(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
         root.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { touchStartY = event.y; touchStartX = event.x; true }
@@ -413,52 +339,76 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        val dialog = Dialog(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(16))
-            background = rounded(panelColor, 28)
-        }
-        content.addView(text("Launcher settings", 22f, primaryText, true), fullWidth(dp(48)))
-        settingOption(content, "◐", "Appearance", if (prefs.getBoolean("light_theme", false)) "Light theme" else "Dark theme") {
+        drawerVisible = false
+        root = makeBase()
+        root.setPadding(dp(22), dp(22), dp(22), dp(18))
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("Settings", 28f, primaryText, true), LinearLayout.LayoutParams(0, dp(60), 1f))
+        header.addView(actionText("Close") { showHome() })
+        root.addView(header, fullWidth(dp(64)))
+        root.addView(text("Personalize your launcher", 14f, secondaryText), fullWidth(dp(34)))
+
+        val scroll = ScrollView(this).apply { clipToPadding = false }
+        val sections = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(sections)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        settingOption(sections, "◐", "Appearance", if (prefs.getBoolean("light_theme", false)) "Light theme" else "Dark theme") {
             prefs.edit().putBoolean("light_theme", !prefs.getBoolean("light_theme", false)).apply()
-            dialog.dismiss(); showHome()
+            showSettings()
         }
-        settingOption(content, "◈", "Accent color", prefs.getString("accent", "teal").orEmpty()) { dialog.dismiss(); chooseAccent() }
-        settingOption(content, "▦", "App grid", prefs.getInt("grid_columns", 4).toString() + " columns") { dialog.dismiss(); chooseColumns() }
-        settingOption(content, "◇", "Icon pack", prefs.getString("icon_pack", "").takeUnless { it.isNullOrBlank() } ?: "System icons") { dialog.dismiss(); chooseIconPack() }
-        settingOption(content, "▣", "Widgets", "Add and manage home widgets") { dialog.dismiss(); openWidgetPicker() }
-        settingOption(content, "▤", "App folders", "Create, edit and organize") { dialog.dismiss(); manageFolders() }
-        settingOption(content, "◌", "Hidden applications", "Manage visibility") { dialog.dismiss(); showHiddenAppsPicker() }
-        settingOption(content, "▧", "Wallpaper", "Change home background") {
-            dialog.dismiss()
+        settingOption(sections, "◈", "Accent color", prefs.getString("accent", "teal").orEmpty()) { chooseAccent(); showSettings() }
+        settingOption(sections, "▦", "App Grid", "Configure columns and icon spacing") { showGridSettings() }
+        settingOption(sections, "◇", "Icon packs", prefs.getString("icon_pack", "builtin:system").orEmpty()) { chooseIconPack() }
+        settingOption(sections, "▣", "Widgets", "Add and manage home widgets") { openWidgetPicker() }
+        settingOption(sections, "▤", "App folders", "Create and organize folders") { manageFolders() }
+        settingOption(sections, "◌", "Hidden applications", "Choose which apps appear") { showHiddenAppsPicker() }
+        settingOption(sections, "▧", "Wallpaper", "Change home background") {
             try { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) } catch (_: Exception) {}
         }
-        settingOption(content, "⌂", "Default launcher", "Android home app settings") {
-            dialog.dismiss()
+        settingOption(sections, "⌂", "Default launcher", "Android home app settings") {
             try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
         }
-        val close = Button(this).apply {
-            text = "Close"
-            setOnClickListener { dialog.dismiss() }
-        }
-        content.addView(close, fullWidth(dp(48)))
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
-        dialog.setContentView(scroll)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setGravity(Gravity.BOTTOM)
-        dialog.setOnShowListener {
-            dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.88f).toInt())
-            dialog.window?.setDimAmount(0.62f)
-            if (Build.VERSION.SDK_INT >= 31) {
-                try {
-                    dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    dialog.window?.attributes = dialog.window?.attributes?.apply { blurBehindRadius = dp(28) }
-                } catch (_: Exception) {}
+        setContentView(root)
+        applySystemBars()
+    }
+
+    private fun showGridSettings() {
+        root = makeBase()
+        root.setPadding(dp(22), dp(22), dp(22), dp(18))
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("App Grid", 28f, primaryText, true), LinearLayout.LayoutParams(0, dp(60), 1f))
+        header.addView(actionText("Back") { showSettings() })
+        root.addView(header, fullWidth(dp(64)))
+        root.addView(text("Choose how applications are arranged.", 14f, secondaryText), fullWidth(dp(42)))
+
+        val current = prefs.getInt("grid_columns", 4).coerceIn(3, 6)
+        val options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        (3..6).forEach { columns ->
+            val option = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), dp(12), dp(18), dp(12))
+                background = rounded(panelColor, 20)
+                setOnClickListener { prefs.edit().putInt("grid_columns", columns).apply(); showGridSettings() }
             }
+            val preview = GridLayout(this).apply {
+                columnCount = columns
+                repeat(columns) {
+                    addView(View(this@MainActivity).apply { background = rounded(accent, 8) },
+                        ViewGroup.LayoutParams(dp(12), dp(12)))
+                }
+            }
+            option.addView(preview, LinearLayout.LayoutParams(dp(112), dp(38)))
+            val label = if (columns == current) "$columns columns  •  Selected" else "$columns columns"
+            option.addView(text(label, 16f, primaryText, columns == current), LinearLayout.LayoutParams(0, dp(42), 1f))
+            option.addView(text(if (columns == current) "✓" else "›", 20f, accent, true))
+            options.addView(option, fullWidth(dp(66)))
+            options.addView(View(this), fullWidth(dp(9)))
         }
-        dialog.show()
-        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.88f).toInt())
+        root.addView(options, fullWidth(-2))
+        setContentView(root)
+        applySystemBars()
     }
 
     private fun settingOption(parent: LinearLayout, glyph: String, title: String, subtitle: String, action: () -> Unit) {
