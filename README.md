@@ -2,13 +2,16 @@
 
 A native Android home-screen launcher written in Kotlin.
 
-## Features in this build
-- Home screen with date, clock and favorites row.
+## Features in version 0.2.0
+- Home screen with date, clock, customizable favorites and a customizable app dock (up to five apps).
+- Create, edit and delete named app folders; choose the apps inside each folder.
+- Hide and restore apps from the app library.
 - App library with live search and configurable 3–6 column grid.
 - Launch installed apps; long-press an app to open Android App info.
 - Android home-screen role registration.
 - Native Android widgets: add widgets from the home screen; long-press a widget to remove it.
-- Appearance settings: light/dark, teal/blue/violet/gold accent.
+- Appearance settings: translucent glass-style panels, light/dark mode, teal/blue/violet/gold accent.
+- Quick access to Android Home app settings to make SLauncher the default launcher.
 - Compatible third-party icon packs using common ADW/Nova/Go/Atom theme intents and `appfilter.xml`.
 - Wallpaper picker shortcut.
 - Internal swipe-up gesture to open the app library and swipe-down gesture to return home.
