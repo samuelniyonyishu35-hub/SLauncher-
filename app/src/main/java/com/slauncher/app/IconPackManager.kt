@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.Color
 import android.content.res.XmlResourceParser
 import org.xmlpull.v1.XmlPullParser
 
@@ -34,7 +37,33 @@ object IconPackManager {
     fun loadIcon(context: Context, component: ComponentName, fallback: Drawable): Drawable {
         val packageName = context.getSharedPreferences("slauncher_settings", Context.MODE_PRIVATE)
             .getString("icon_pack", "").orEmpty()
-        if (packageName.isBlank()) return fallback
+        if (packageName.isBlank() || packageName == "builtin:system") return fallback
+        if (packageName.startsWith("builtin:")) {
+            val style = packageName.removePrefix("builtin:")
+            val color = when (style) {
+                "ios" -> Color.rgb(238, 242, 248)
+                "samsung" -> Color.rgb(225, 235, 250)
+                "pixel" -> Color.rgb(232, 240, 226)
+                "huawei" -> Color.rgb(248, 231, 226)
+                "minimal" -> Color.rgb(38, 48, 58)
+                else -> Color.TRANSPARENT
+            }
+            val shape = GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = when (style) {
+                    "ios" -> 22f
+                    "samsung" -> 30f
+                    "pixel" -> 1000f
+                    "huawei" -> 12f
+                    else -> 1000f
+                }
+            }
+            val foreground = fallback.constantState?.newDrawable(context.resources)?.mutate() ?: fallback
+            return LayerDrawable(arrayOf(shape, foreground)).apply {
+                val inset = if (style == "minimal") 0 else 5
+                setLayerInset(1, inset, inset, inset, inset)
+            }
+        }
         return try {
             val pm = context.packageManager
             val packResources = pm.getResourcesForApplication(packageName)
