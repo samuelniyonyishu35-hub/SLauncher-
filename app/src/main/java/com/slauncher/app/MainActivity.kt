@@ -195,6 +195,30 @@ class MainActivity : Activity() {
 
         val hint = text("Swipe up to open the app library", 12f, secondaryText)
         hint.gravity = Gravity.CENTER
+        val folderNames = prefs.getStringSet("folder_names", emptySet()).orEmpty().toList().sorted()
+        if (folderNames.isNotEmpty()) {
+            root.addView(text("FOLDERS", 11f, secondaryText, true).apply {
+                letterSpacing = 0.15f
+                setPadding(dp(4), dp(6), 0, dp(6))
+            }, fullWidth(dp(28)))
+            val folderPanel = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(panelColor, 20)
+                setPadding(dp(6), dp(5), dp(6), dp(5))
+            }
+            folderNames.forEach { folderName ->
+                val folderButton = actionText(folderName) { openFolder(folderName) }.apply {
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    background = rounded(pageBackground, 16)
+                }
+                folderPanel.addView(folderButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    setMargins(dp(3), 0, dp(3), 0)
+                })
+            }
+            root.addView(folderPanel, fullWidth(dp(54)))
+        }
+
         val dockHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -370,6 +394,7 @@ class MainActivity : Activity() {
             "Set app grid columns",
             "Choose icon pack",
             "Hide / show applications",
+            "Manage app folders",
             "Set wallpaper",
             "Android system navigation settings"
         )
@@ -382,14 +407,94 @@ class MainActivity : Activity() {
                     2 -> chooseColumns()
                     3 -> chooseIconPack()
                     4 -> showHiddenAppsPicker()
-                    5 -> {
+                    5 -> manageFolders()
+                    6 -> {
                         try { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                         catch (_: Exception) { Toast.makeText(this, "Wallpaper picker unavailable", Toast.LENGTH_SHORT).show() }
                     }
-                    6 -> {
+                    7 -> {
                         try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
                         catch (_: Exception) { }
                     }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun manageFolders() {
+        val names = prefs.getStringSet("folder_names", emptySet()).orEmpty().toMutableSet()
+        val choices = (listOf("Create new folder") + names.sorted()).toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("App folders")
+            .setItems(choices) { _, which ->
+                if (which == 0) {
+                    val input = EditText(this).apply { hint = "Folder name" }
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Create folder")
+                        .setView(input)
+                        .setPositiveButton("Next") { _, _ ->
+                            val name = input.text.toString().trim()
+                            if (name.isNotBlank()) {
+                                val updated = prefs.getStringSet("folder_names", emptySet()).orEmpty().toMutableSet()
+                                updated.add(name)
+                                prefs.edit().putStringSet("folder_names", updated).apply()
+                                editFolderApps(name)
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    val name = choices[which]
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle(name)
+                        .setItems(arrayOf("Edit applications", "Delete folder")) { _, action ->
+                            if (action == 0) editFolderApps(name) else {
+                                val updated = prefs.getStringSet("folder_names", emptySet()).orEmpty().toMutableSet()
+                                updated.remove(name)
+                                prefs.edit().putStringSet("folder_names", updated).remove("folder_$name").apply()
+                                showHome()
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun editFolderApps(name: String) {
+        val labels = allApps.map { it.label }.toTypedArray()
+        val current = prefs.getStringSet("folder_$name", emptySet()).orEmpty()
+        val selected = BooleanArray(allApps.size) { allApps[it].packageName in current }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Apps in $name")
+            .setMultiChoiceItems(labels, selected) { _, which, checked -> selected[which] = checked }
+            .setPositiveButton("Save") { _, _ ->
+                val packages = allApps.indices.filter { selected[it] }.map { allApps[it].packageName }.toSet()
+                prefs.edit().putStringSet("folder_$name", packages).apply()
+                showHome()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openFolder(name: String) {
+        val packages = prefs.getStringSet("folder_$name", emptySet()).orEmpty()
+        val apps = allApps.filter { it.packageName in packages }
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "This folder is empty. Use Settings to add apps.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
+                val app = apps[which]
+                try {
+                    startActivity(Intent(Intent.ACTION_MAIN).setComponent(app.component))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Unable to open application", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Close", null)
